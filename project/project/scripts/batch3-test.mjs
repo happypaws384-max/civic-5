@@ -75,7 +75,7 @@ r = await post('/api/interpret', { text: 'there is a road problem', lang: 'en' }
 check('low-confidence report asks a clarifying question', r.body?.intent === 'clarify' && /pothole|garbage|streetlight/i.test(r.body?.spokenReply || ''), JSON.stringify(r.body));
 
 r = await post('/api/interpret', { text: 'there is a road problem', lang: 'en', context: { state: 'clarify_category' } });
-check('low-confidence report in clarify state still asks', r.body?.intent === 'clarify', JSON.stringify(r.body));
+check('category-bearing answer in clarify state completes the draft (POTHOLE)', r.body?.intent === 'file' && r.body?.draft?.category === 'POTHOLE' && r.body?.draft?.needsLocation === true, JSON.stringify(r.body));
 
 r = await post('/api/interpret', { text: 'garbage', lang: 'en', context: { state: 'clarify_category' } });
 check('bare category answer completes the draft', r.body?.intent === 'file' && r.body?.draft?.category === 'GARBAGE', JSON.stringify(r.body));

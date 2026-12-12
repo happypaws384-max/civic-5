@@ -124,7 +124,7 @@ check('K: bare-category answer "garbage" completes the draft and asks for the pl
 check('K: files GARBAGE at the spoken place after clarify', s.registered.length === 1 && s.registered[0].category === 'GARBAGE' && s.registered[0].location_text === 'Guindy', JSON.stringify(s.registered[0]));
 
 // L: two problems in one sentence -> first filed, then a separate confirmation for the second
-s = await converse(['pothole and garbage on Anna Nagar 5th Street', 'confirm', 'confirm', 'stop']);
+s = await converse(['pothole and garbage on Anna Nagar 5th Street', 'confirm', 'confirm', 'confirm', 'stop']);
 check('L: reads back the first problem and mentions the second', said(s, /You also mentioned garbage problem/), s.said.join(' | '));
 check('L: offers to file the second problem at the same location', said(s, /Shall I file the garbage problem too/), s.said.join(' | '));
 check('L: "confirm" answers the offer and reads the second draft back', said(s, /garbage problem at Anna Nagar 5th Street/), s.said.join(' | '));
