@@ -565,6 +565,7 @@ export default function App() {
               key={`${view.draft.category}|${view.draft.locationText}|${view.draft.severity}|${(view.draft.duplicates || []).length}`}
               draft={view.draft}
               onConfirm={(p: Record<string, unknown>) => { if (hfRef.current) stopHandsFree(); return registerComplaint(p); }}
+              onFiled={(fields: string[]) => api.logEvent('draft_corrected', filingRef.current.mode || 'typed', { fields: fields.join(',') })}
               onSupport={supportDuplicate}
               onSpeakAgain={cancelDraft}
               busy={busy || backendOk === false}

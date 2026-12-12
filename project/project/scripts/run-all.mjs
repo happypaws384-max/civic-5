@@ -10,6 +10,7 @@ const SUITES = [
   { file: 'scripts/p0-test.mjs' },
   { file: 'scripts/p2-test.mjs' },
   { file: 'scripts/p3-test.mjs', env: { FILE_LIMIT_PER_HOUR: '5' } },
+  { file: 'scripts/batch3-test.mjs' },
   { file: 'scripts/queue-test.mjs', noServer: true }, // pure, no server needed
 ];
 const wanted = process.argv.slice(2);

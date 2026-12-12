@@ -142,6 +142,7 @@
     "confirmHint": "Say confirm to file it, cancel to discard, or tell me what to change, like change location to Adyar.",
     "clarifyCategory": "Is it a pothole, garbage or a streetlight problem?",
     "clarifyFail": "Sorry, I still didn't get the category. Please use the buttons on the screen.",
+    "followUpAsk": "Shall I file the {category} too, at the same location?",
     "problemAt": "{category} at {where}, {severity} severity.",
     "alsoMentioned": "You also mentioned {also}. Report that next.",
     "dupOne": "1 person has already reported this nearby. Say add my voice to support it, or confirm to file a new one.",

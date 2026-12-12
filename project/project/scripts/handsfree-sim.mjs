@@ -117,6 +117,23 @@ check('J: Tanglish "seri" confirms', s.registered.length === 1 && s.registered[0
 s = await converse(['வேளச்சேரியில் குப்பை', 'ரத்து', 'நிறுத்து'], [], 'ta');
 check('J: Tamil "ரத்து" cancels the draft', s.registered.length === 0 && said(s, /ரத்து செய்யப்பட்டது/), s.said.join(' | '));
 
+// K: low-confidence category -> clarifying question -> bare-category answer -> location ask
+s = await converse(['there is a road problem', 'garbage', 'Guindy', 'confirm', 'stop']);
+check('K: low-confidence report asks "pothole, garbage or streetlight?"', said(s, /Is it a pothole, garbage or a streetlight problem\?/), s.said.join(' | '));
+check('K: bare-category answer "garbage" completes the draft and asks for the place', said(s, /Got it, a garbage problem\. Where is it\?/), s.said.join(' | '));
+check('K: files GARBAGE at the spoken place after clarify', s.registered.length === 1 && s.registered[0].category === 'GARBAGE' && s.registered[0].location_text === 'Guindy', JSON.stringify(s.registered[0]));
+
+// L: two problems in one sentence -> first filed, then a separate confirmation for the second
+s = await converse(['pothole and garbage on Anna Nagar 5th Street', 'confirm', 'confirm', 'stop']);
+check('L: reads back the first problem and mentions the second', said(s, /You also mentioned garbage problem/), s.said.join(' | '));
+check('L: offers to file the second problem at the same location', said(s, /Shall I file the garbage problem too/), s.said.join(' | '));
+check('L: "confirm" answers the offer and reads the second draft back', said(s, /garbage problem at Anna Nagar 5th Street/), s.said.join(' | '));
+check('L: each complaint is confirmed and registered separately (2 filings)', s.registered.length === 2 && s.registered[0].category === 'POTHOLE' && s.registered[1].category === 'GARBAGE' && s.registered[1].location_text === s.registered[0].location_text, JSON.stringify(s.registered.map((c) => ({ c: c.category, l: c.location_text }))));
+
+// M: multi-issue offer declined -> nothing extra filed
+s = await converse(['pothole and garbage in Adyar', 'confirm', 'no', 'stop']);
+check('M: declining the offer files only the first complaint', s.registered.length === 1 && s.registered[0].category === 'POTHOLE' && said(s, /Tell me another problem/), JSON.stringify(s.registered.map((c) => c.category)));
+
 srv.kill(); try { fs.unlinkSync(dbFile); fs.unlinkSync(out); } catch { /* ignore */ }
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
