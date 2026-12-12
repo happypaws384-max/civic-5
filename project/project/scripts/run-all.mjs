@@ -11,6 +11,7 @@ const SUITES = [
   { file: 'scripts/p2-test.mjs' },
   { file: 'scripts/p3-test.mjs', env: { FILE_LIMIT_PER_HOUR: '5' } },
   { file: 'scripts/batch3-test.mjs' },
+  { file: 'scripts/officer-auth-test.mjs', env: { SESSION_SECRET: 'batch4-test-secret', DEMO_PASSWORD: 'civicdemo2026' } },
   { file: 'scripts/queue-test.mjs', noServer: true }, // pure, no server needed
 ];
 const wanted = process.argv.slice(2);
@@ -31,7 +32,7 @@ for (const s of suites) {
   // Pure (non-server) suites run without booting anything.
   if (s.noServer) { console.log(`\n=== ${s.file} ===`); if (run(s.file, s.env)) failed++; continue; }
   const db = path.join(os.tmpdir(), `cl-${Date.now()}-${port}.db`);
-  const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT: String(port), DB_PATH: db, NODE_ENV: 'production', LOG: '0', ...(s.env || {}) }, stdio: 'ignore' });
+  const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT: String(port), DB_PATH: db, NODE_ENV: 'production', LOG: '0', LEGACY_PIN: '1', ...(s.env || {}) }, stdio: 'ignore' });
   let up = false;
   for (let i = 0; i < 40 && !up; i++) {
     await new Promise((r) => setTimeout(r, 250));

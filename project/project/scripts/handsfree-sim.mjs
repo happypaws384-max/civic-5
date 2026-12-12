@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 const port = 3800 + Math.floor(Math.random() * 100);
 const BASE = `http://localhost:${port}`;
 const dbFile = path.join(os.tmpdir(), `hf-${Date.now()}.db`);
-const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT: String(port), DB_PATH: dbFile, NODE_ENV: 'production' }, stdio: 'ignore' });
+const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT: String(port), DB_PATH: dbFile, NODE_ENV: 'production', LEGACY_PIN: '1' }, stdio: 'ignore' });
 for (let i = 0; i < 40; i++) { try { if ((await fetch(BASE + '/api/health')).ok) break; } catch { /* wait */ } await new Promise((r) => setTimeout(r, 250)); }
 
 const out = path.join(os.tmpdir(), `hf-bundle-${Date.now()}.mjs`);
