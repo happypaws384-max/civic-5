@@ -163,6 +163,35 @@ const MIGRATIONS = [
       }
       return false;
     } },
+  { version: 4, up: () => {
+      // Real officer accounts (Batch 4) + audit trail. Existing complaint tables untouched.
+      const haveOff = all("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'officers'");
+      if (!haveOff.length) {
+        db.run(`CREATE TABLE officers (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          username TEXT NOT NULL UNIQUE,
+          name TEXT NOT NULL,
+          level TEXT NOT NULL,
+          password_hash TEXT NOT NULL,
+          salt TEXT NOT NULL,
+          active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL
+        )`);
+      }
+      const haveAudit = all("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'audit_log'");
+      if (!haveAudit.length) {
+        db.run(`CREATE TABLE audit_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          actor TEXT NOT NULL,
+          action TEXT NOT NULL,
+          complaint_id TEXT NULL,
+          detail TEXT NULL,
+          at TEXT NOT NULL
+        )`);
+        db.run('CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_log(at)');
+      }
+      return true;
+    } },
 ];
 
 function migrate() {
@@ -346,6 +375,32 @@ export function getUsageEvents() {
   return all('SELECT * FROM usage_events ORDER BY created_at ASC');
 }
 
+// ---------- officers + audit (Batch 4) ----------
+
+export function getOfficerByUsername(username) {
+  return get('SELECT * FROM officers WHERE username = ?', [String(username || '').toLowerCase()]);
+}
+
+export function insertOfficer({ username, name, level, passwordHash, salt, createdAtIso }) {
+  run('INSERT INTO officers (username, name, level, password_hash, salt, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)',
+    [String(username).toLowerCase(), name, level, passwordHash, salt, createdAtIso]);
+  return getOfficerByUsername(username);
+}
+
+export function countOfficers() {
+  const row = get('SELECT COUNT(*) AS n FROM officers');
+  return row ? row.n : 0;
+}
+
+export function insertAudit({ actor, action, complaintId = null, detail = null, atIso }) {
+  run('INSERT INTO audit_log (actor, action, complaint_id, detail, at) VALUES (?, ?, ?, ?, ?)',
+    [actor, action, complaintId, detail, atIso]);
+}
+
+export function getAudit(limit = 200) {
+  return all('SELECT * FROM audit_log ORDER BY at DESC, id DESC LIMIT ?', [Math.min(Math.max(1, limit), 500)]);
+}
+
 export function countComplaints() {
   const row = get('SELECT COUNT(*) AS n FROM complaints');
   return row ? row.n : 0;
@@ -394,6 +449,11 @@ const api = {
   addSupport,
   insertUsageEvent,
   getUsageEvents,
+  getOfficerByUsername,
+  insertOfficer,
+  countOfficers,
+  insertAudit,
+  getAudit,
 };
 
 export default api;

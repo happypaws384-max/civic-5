@@ -52,18 +52,80 @@ router.post('/complaints/:id/support', actionLimit('action'), (req, res) => {
   return res.json({ ...complaintView(id), alreadySupported: n === before });
 });
 
-// ---------- officer console (SIMULATED; demo PIN) ----------
+// ---------- officer console ----------
+// Batch 4: real accounts. POST /api/officer/login returns an HMAC-signed bearer token
+// (8h expiry). Every officer route accepts `Authorization: Bearer <token>`; the old
+// x-officer-pin still works only when LEGACY_PIN=1 (default everywhere except production)
+// so existing tests and demos keep passing.
 
-const PIN = () => process.env.OFFICER_PIN || '2026';
-router.use('/officer', (req, res, next) => {
-  if (String(req.get('x-officer-pin') || '') !== PIN()) return badRequest(res, 'BAD_PIN', 401);
-  next();
+import { issueToken, verifyToken, verifyPassword, isLockedOut, recordFailure, clearFailures } from '../auth.js';
+import { insertAudit, getAudit, getOfficerByUsername } from '../db.js';
+
+const LEGACY_PIN = () => (process.env.LEGACY_PIN !== undefined ? process.env.LEGACY_PIN === '1' : process.env.NODE_ENV !== 'production');
+const DEMO_PIN = () => process.env.OFFICER_PIN || '2026';
+
+function audit(actor, action, complaintId = null, detail = null) {
+  insertAudit({ actor, action, complaintId, detail, atIso: new Date(simNow()).toISOString() });
+}
+
+// Resolves the acting officer from a bearer token, or the legacy PIN when enabled.
+// Attaches req.officer = { username, level, name } on success.
+export function officerAuth(req, res, next) {
+  const auth = String(req.get('authorization') || '');
+  const m = auth.match(/^Bearer\s+(.+)$/i);
+  if (m) {
+    const payload = verifyToken(m[1].trim());
+    if (payload) {
+      const row = getOfficerByUsername(payload.username);
+      if (row && row.active) {
+        req.officer = { username: row.username, level: row.level, name: row.name };
+        return next();
+      }
+      return badRequest(res, 'ACCOUNT_DISABLED', 401);
+    }
+    return badRequest(res, 'BAD_TOKEN', 401);
+  }
+  if (LEGACY_PIN() && String(req.get('x-officer-pin') || '') === DEMO_PIN()) {
+    req.officer = { username: 'demo-pin', level: 'admin', name: 'Demo PIN (legacy)' };
+    return next();
+  }
+  return badRequest(res, 'UNAUTHORIZED', 401);
+}
+
+// Officers see and act only on complaints currently at their level; admin sees all.
+function canSee(officer, complaint) {
+  return officer.level === 'admin' || String(complaint.current_level) === String(officer.level);
+}
+
+router.post('/officer/login', (req, res) => {
+  const { username, password } = req.body || {};
+  if (!isNonEmptyString(username, 80) || !isNonEmptyString(password, 200)) return badRequest(res, 'BAD_CREDENTIALS', 400);
+  const ip = req.ip || 'anon';
+  if (isLockedOut(username, ip)) return badRequest(res, 'LOCKED_OUT', 429);
+  const row = getOfficerByUsername(username);
+  const ok = row && row.active && verifyPassword(password, row.salt, row.password_hash);
+  if (!ok) {
+    recordFailure(username, ip);
+    audit(String(username).slice(0, 80), 'LOGIN_FAIL');
+    return badRequest(res, 'BAD_CREDENTIALS', 401);
+  }
+  clearFailures(username, ip);
+  audit(row.username, 'LOGIN');
+  return res.json({
+    token: issueToken({ id: row.id, username: row.username, level: row.level, name: row.name }),
+    officer: { username: row.username, name: row.name, level: row.level },
+    expiresInSeconds: 8 * 3600,
+  });
 });
+
+router.use('/officer', officerAuth);
+
+router.get('/officer/me', (req, res) => res.json({ simulated: true, officer: req.officer }));
 
 router.get('/officer/complaints', (req, res) => {
   runEscalations(simNow());
   const { level, category, q, status } = req.query;
-  let rows = db.getAllComplaints().map(shape);
+  let rows = db.getAllComplaints().map(shape).filter((c) => canSee(req.officer, c));
   if (level) rows = rows.filter((c) => c.current_level === Number(level));
   if (category) rows = rows.filter((c) => c.category === String(category).toUpperCase());
   if (status === 'open') rows = rows.filter((c) => c.status !== 'RESOLVED');
@@ -74,18 +136,24 @@ router.get('/officer/complaints', (req, res) => {
 });
 
 router.get('/officer/complaints/:id', (req, res) => {
-  const v = complaintView(id$(req));
-  return v ? res.json({ simulated: true, ...v }) : badRequest(res, 'NOT_FOUND', 404);
+  const id = id$(req);
+  const v = complaintView(id);
+  if (!v) return badRequest(res, 'NOT_FOUND', 404);
+  if (!canSee(req.officer, v)) return badRequest(res, 'FORBIDDEN_LEVEL', 403);
+  if (v.reopen_count > 0) audit(req.officer.username, 'REOPEN_VIEW', id, `reopened x${v.reopen_count}`);
+  return res.json({ simulated: true, ...v });
 });
 
 router.post('/officer/complaints/:id/ack', (req, res) => {
   const id = id$(req);
   const c = db.getComplaint(id);
   if (!c) return badRequest(res, 'NOT_FOUND', 404);
+  if (!canSee(req.officer, c)) return badRequest(res, 'FORBIDDEN_LEVEL', 403);
   if (c.status === 'RESOLVED') return badRequest(res, 'ALREADY_RESOLVED', 409);
   if (!c.ack_at) {
     db.setFields(id, { ack_at: iso(nowFor(c)) });
     db.logEvent(id, { kind: 'ACK', level: c.current_level, reason: 'Acknowledged by officer (simulated). Deadline is unchanged.', at: iso(nowFor(c)) });
+    audit(req.officer.username, 'ACK', id, `level ${c.current_level}`);
   }
   res.json(complaintView(id));
 });
@@ -94,12 +162,21 @@ router.post('/officer/complaints/:id/resolve', (req, res) => {
   const id = id$(req);
   const c = db.getComplaint(id);
   if (!c) return badRequest(res, 'NOT_FOUND', 404);
+  if (!canSee(req.officer, c)) return badRequest(res, 'FORBIDDEN_LEVEL', 403);
   if (c.status === 'RESOLVED') return badRequest(res, 'ALREADY_RESOLVED', 409);
   const note = isNonEmptyString(req.body?.note, 300) ? req.body.note.trim() : 'Marked resolved by officer';
   db.resolveComplaint(id, iso(nowFor(c)));
   db.setFields(id, { resolution_note: note });
   db.logEvent(id, { kind: 'RESOLVED', level: c.current_level, reason: `Resolved by officer (simulated): ${note}`, at: iso(nowFor(c)) });
+  audit(req.officer.username, 'RESOLVE', id, note);
   res.json(complaintView(id));
+});
+
+// Admin only: the audit trail (logins, acks, resolves, reopen views).
+router.get('/officer/audit', (req, res) => {
+  if (req.officer.level !== 'admin') return badRequest(res, 'FORBIDDEN', 403);
+  const limit = Math.min(parseInt(String(req.query.limit || '200'), 10) || 200, 500);
+  return res.json({ simulated: true, entries: getAudit(limit) });
 });
 
 // ---------- usage telemetry: client events -> "Field accuracy (real users)" ----------

@@ -132,5 +132,17 @@ export function logEvent(event, mode = null, meta = null) {
   } catch { /* telemetry must never break the app */ }
 }
 
-const api = { advanceComplaint, verifyComplaint, supportComplaint, getAnalytics, officerList, officerAck, officerResolve, clientId, logEvent, interpret, createComplaint, newRequestId, getComplaint, getComplaints, resolveComplaint, demoAdvance, demoReset, getClock, health };
+// Batch 4: real officer accounts. Login -> bearer token (8h), stored in sessionStorage.
+export function officerLogin(username, password) {
+  return request('/api/officer/login', { method: 'POST', body: JSON.stringify({ username, password }) }, 'en', { retryGet: false });
+}
+const bearer = (token) => ({ headers: { Authorization: `Bearer ${token}` } });
+export const officerMe = (token) => request('/api/officer/me', {}, 'en', { retryGet: false });
+export const officerListToken = (token, params = {}) => request(`/api/officer/complaints?${new URLSearchParams(Object.entries(params).filter(([, v]) => v))}`, bearer(token));
+export const officerAckToken = (token, id) => request(`/api/officer/complaints/${encodeURIComponent(id)}/ack`, { method: 'POST', body: '{}', ...bearer(token) });
+export const officerResolveToken = (token, id, note) => request(`/api/officer/complaints/${encodeURIComponent(id)}/resolve`, { method: 'POST', body: JSON.stringify({ note }), ...bearer(token) });
+export const officerAudit = (token, limit = 200) => request(`/api/officer/audit?limit=${limit}`, {}, 'en', { retryGet: false });
+export const advanceComplaintToken = (token, id, days) => request(`/api/complaints/${encodeURIComponent(id)}/advance`, { method: 'POST', body: JSON.stringify({ days }), ...bearer(token) });
+
+const api = { advanceComplaint, verifyComplaint, supportComplaint, getAnalytics, officerList, officerAck, officerResolve, clientId, logEvent, interpret, createComplaint, newRequestId, getComplaint, getComplaints, resolveComplaint, demoAdvance, demoReset, getClock, health, officerLogin, officerMe, officerListToken, officerAckToken, officerResolveToken, officerAudit, advanceComplaintToken };
 export default api;
